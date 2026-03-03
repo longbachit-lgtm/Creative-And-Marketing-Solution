@@ -7,13 +7,14 @@ import { AspectRatio, Resolution, DesignAnalysis, InnovationStyleId, Generation 
  * Phase 1: Innovation & Marketing Analysis
  */
 export const analyzeInnovationConcept = async (
-  productImagesBase64: string[], 
+  productImagesBase64: string[],
   styleId: InnovationStyleId,
   userContext: string,
-  generation?: Generation
+  generation?: Generation,
+  apiKey?: string
 ): Promise<DesignAnalysis[]> => {
   try {
-    const ai = getAiClient();
+    const ai = getAiClient(apiKey);
     const modelId = 'gemini-3-flash-preview';
     const parts: any[] = [];
 
@@ -120,44 +121,45 @@ export const analyzeInnovationConcept = async (
   }
 };
 
-// Singleton pattern helper
-const getAiClient = (): GoogleGenAI => {
-  if (!process.env.API_KEY) {
-    throw new Error("API Key not found. Please connect your API Key.");
+// Helper: get AI client with runtime key or fallback to env var
+const getAiClient = (apiKey?: string): GoogleGenAI => {
+  const key = apiKey || process.env.API_KEY;
+  if (!key || key.trim().length < 10) {
+    throw new Error("Chưa có API Key. Vui lòng nhập Gemini API Key vào ô phía trên.");
   }
-  return new GoogleGenAI({ apiKey: process.env.API_KEY });
+  return new GoogleGenAI({ apiKey: key.trim() });
 };
 
 // Helper to format errors nicely
 const handleGeminiError = (error: any) => {
   console.error("Gemini API Raw Error:", error);
-  
+
   let msg = error.message || error.toString();
-  
+
   // Try to inspect the full error object if possible
   try {
-     const stringified = JSON.stringify(error);
-     if (stringified.includes("429") || stringified.includes("RESOURCE_EXHAUSTED")) {
-        msg = "RESOURCE_EXHAUSTED";
-     }
-     if (stringified.includes("503") || stringified.includes("Overloaded") || stringified.includes("overloaded")) {
-        msg = "503 Overloaded";
-     }
-     if (stringified.includes("500") || stringified.includes("Internal Server Error")) {
-        msg = "500 Internal Server Error";
-     }
-  } catch (e) {}
+    const stringified = JSON.stringify(error);
+    if (stringified.includes("429") || stringified.includes("RESOURCE_EXHAUSTED")) {
+      msg = "RESOURCE_EXHAUSTED";
+    }
+    if (stringified.includes("503") || stringified.includes("Overloaded") || stringified.includes("overloaded")) {
+      msg = "503 Overloaded";
+    }
+    if (stringified.includes("500") || stringified.includes("Internal Server Error")) {
+      msg = "500 Internal Server Error";
+    }
+  } catch (e) { }
 
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota")) {
     throw new Error("⚠️ Đã hết hạn mức (Quota) API miễn phí hoặc đang bị giới hạn tốc độ. Vui lòng đợi một chút rồi thử lại.");
   }
-  
+
   if (msg.includes("503") || msg.includes("overloaded") || msg.includes("Overloaded")) {
-      throw new Error("⚠️ Máy chủ AI đang quá tải (503). Vui lòng đợi 10-15 giây rồi thử lại.");
+    throw new Error("⚠️ Máy chủ AI đang quá tải (503). Vui lòng đợi 10-15 giây rồi thử lại.");
   }
 
   if (msg.includes("500") || msg.includes("Internal Server Error")) {
-      throw new Error("⚠️ Lỗi máy chủ Google (500). Vui lòng thử lại, hệ thống đang gặp sự cố tạm thời.");
+    throw new Error("⚠️ Lỗi máy chủ Google (500). Vui lòng thử lại, hệ thống đang gặp sự cố tạm thời.");
   }
 
   throw error;
@@ -167,11 +169,12 @@ const handleGeminiError = (error: any) => {
  * Phase 1: Deep Insight Analysis
  */
 export const analyzeDesignConcept = async (
-  productImagesBase64: string[], 
-  userContext: string
+  productImagesBase64: string[],
+  userContext: string,
+  apiKey?: string
 ): Promise<DesignAnalysis[]> => {
   try {
-    const ai = getAiClient();
+    const ai = getAiClient(apiKey);
     const modelId = 'gemini-3-flash-preview';
     const parts: any[] = [];
 
@@ -250,10 +253,11 @@ export const analyzeCustomConcepts = async (
   base64Reference: string,
   userPrompt: string,
   styleName: string | undefined,
-  base64DesignRef?: string | null
+  base64DesignRef?: string | null,
+  apiKey?: string
 ): Promise<DesignAnalysis[]> => {
   try {
-    const ai = getAiClient();
+    const ai = getAiClient(apiKey);
     const modelId = 'gemini-3-flash-preview';
     const parts: any[] = [];
 
@@ -295,7 +299,7 @@ export const analyzeCustomConcepts = async (
     parts.push({ text: promptText });
     // Image 1: Subject
     parts.push({ inlineData: { mimeType: 'image/png', data: base64Reference } });
-    
+
     // Image 2: Design Ref (Optional)
     if (base64DesignRef) {
       parts.push({ inlineData: { mimeType: 'image/png', data: base64DesignRef } });
@@ -342,12 +346,13 @@ export const analyzeCustomConcepts = async (
  */
 export const generateDesignVariation = async (
   optimizedPrompt: string,
-  config: { aspectRatio: AspectRatio; resolution: Resolution }
+  config: { aspectRatio: AspectRatio; resolution: Resolution },
+  apiKey?: string
 ): Promise<string> => {
   try {
     if (!optimizedPrompt) throw new Error("Prompt is empty");
-    const ai = getAiClient();
-    
+    const ai = getAiClient(apiKey);
+
     // Model Selection logic
     const isPro = config.resolution === '2K';
     const modelId = isPro ? 'gemini-3.1-flash-image-preview' : 'gemini-2.5-flash-image';
@@ -365,8 +370,8 @@ export const generateDesignVariation = async (
     const response = await ai.models.generateContent({
       model: modelId,
       contents: { parts },
-      config: { 
-          imageConfig: imageConfig 
+      config: {
+        imageConfig: imageConfig
       }
     });
 
@@ -384,11 +389,12 @@ export const generateImageFromReference = async (
   base64Reference: string,
   userPrompt: string,
   config: { aspectRatio: AspectRatio; resolution?: Resolution },
-  base64DesignRef?: string | null
+  base64DesignRef?: string | null,
+  apiKey?: string
 ): Promise<string> => {
   try {
-    const ai = getAiClient();
-    
+    const ai = getAiClient(apiKey);
+
     // Model Selection logic
     const isPro = config.resolution === '2K';
     const modelId = isPro ? 'gemini-3.1-flash-image-preview' : 'gemini-2.5-flash-image';
@@ -399,13 +405,13 @@ export const generateImageFromReference = async (
       ${base64DesignRef ? 'INPUT 1: Main Subject image. \nINPUT 2: Design Reference image (Style Source).' : 'Input Image: Reference subject image.'}
       User Instruction: "${userPrompt}"
       
-      ${base64DesignRef 
+      ${base64DesignRef
         ? `
         1. ANALYZE Input 2 (Design Ref): Extract the lighting, color grading, composition style, and mood.
         2. APPLY that visual style to Input 1 (Subject).
         3. INTEGRATE the Subject into a scene that matches the Input 2 context.
         4. ELEVATE the quality. Do not just copy pixels, create a cohesive commercial artwork.
-        ` 
+        `
         : 'Modify the Subject according to the instruction.'}
       
       CRITICAL:
@@ -418,9 +424,9 @@ export const generateImageFromReference = async (
     const parts: any[] = [];
     parts.push({ text: finalPrompt });
     parts.push({ inlineData: { mimeType: 'image/png', data: base64Reference } });
-    
+
     if (base64DesignRef) {
-        parts.push({ inlineData: { mimeType: 'image/png', data: base64DesignRef } });
+      parts.push({ inlineData: { mimeType: 'image/png', data: base64DesignRef } });
     }
 
     const imageConfig: any = {
@@ -433,8 +439,8 @@ export const generateImageFromReference = async (
     const response = await ai.models.generateContent({
       model: modelId,
       contents: { parts },
-      config: { 
-          imageConfig: imageConfig 
+      config: {
+        imageConfig: imageConfig
       }
     });
 
@@ -447,42 +453,42 @@ export const generateImageFromReference = async (
 
 // Helper to clean up code duplication
 const extractImageFromResponse = (response: any): string => {
-    const candidate = response.candidates?.[0];
-    if (!candidate) {
-      throw new Error("No candidates returned from API.");
-    }
+  const candidate = response.candidates?.[0];
+  if (!candidate) {
+    throw new Error("No candidates returned from API.");
+  }
 
-    // Check for safety blocks explicitly
-    if (candidate.finishReason === 'SAFETY') {
-        throw new Error("⚠️ Ảnh bị chặn bởi bộ lọc an toàn (Safety Filter). Vui lòng điều chỉnh prompt hoặc đổi ảnh mẫu.");
-    }
-    
-    // Sometimes finishReason is "STOP" but content is text-only (refusal)
-    const contentParts = candidate.content?.parts;
-    if (!contentParts || contentParts.length === 0) {
-      throw new Error("API trả về dữ liệu rỗng (No content parts).");
-    }
+  // Check for safety blocks explicitly
+  if (candidate.finishReason === 'SAFETY') {
+    throw new Error("⚠️ Ảnh bị chặn bởi bộ lọc an toàn (Safety Filter). Vui lòng điều chỉnh prompt hoặc đổi ảnh mẫu.");
+  }
 
-    let base64Image = '';
+  // Sometimes finishReason is "STOP" but content is text-only (refusal)
+  const contentParts = candidate.content?.parts;
+  if (!contentParts || contentParts.length === 0) {
+    throw new Error("API trả về dữ liệu rỗng (No content parts).");
+  }
 
-    // First, look for the image part
-    for (const part of contentParts) {
-      if (part.inlineData && part.inlineData.data) {
-        base64Image = part.inlineData.data;
-        break;
-      }
+  let base64Image = '';
+
+  // First, look for the image part
+  for (const part of contentParts) {
+    if (part.inlineData && part.inlineData.data) {
+      base64Image = part.inlineData.data;
+      break;
     }
+  }
 
-    if (!base64Image) {
-      // If no image, check if there is text. This usually means Safety Refusal or Chatty model.
-      const textPart = contentParts.find((p: any) => p.text);
-      if (textPart) {
-        // Strip out long text if necessary, but returning the text helps debug SAFETY blocks.
-        const msg = textPart.text.length > 200 ? textPart.text.substring(0, 200) + "..." : textPart.text;
-        throw new Error(`AI không tạo được ảnh (Có thể do bộ lọc an toàn hoặc prompt vi phạm): "${msg}"`);
-      }
-      throw new Error("API không trả về dữ liệu ảnh (Unknown Error: No inlineData).");
+  if (!base64Image) {
+    // If no image, check if there is text. This usually means Safety Refusal or Chatty model.
+    const textPart = contentParts.find((p: any) => p.text);
+    if (textPart) {
+      // Strip out long text if necessary, but returning the text helps debug SAFETY blocks.
+      const msg = textPart.text.length > 200 ? textPart.text.substring(0, 200) + "..." : textPart.text;
+      throw new Error(`AI không tạo được ảnh (Có thể do bộ lọc an toàn hoặc prompt vi phạm): "${msg}"`);
     }
+    throw new Error("API không trả về dữ liệu ảnh (Unknown Error: No inlineData).");
+  }
 
-    return `data:image/png;base64,${base64Image}`;
+  return `data:image/png;base64,${base64Image}`;
 }
